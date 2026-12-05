@@ -645,6 +645,8 @@
     <plugin name="gz::sim::systems::BetaflightPlugin" filename="BetaflightPlugin">
       <imuName>iris/imu_link::imu_sensor</imuName>
       <connectionTimeoutMaxCount>5</connectionTimeoutMaxCount>
+      <!-- Must match the SITL's --instance: UDP ports 9002 (motors in) and 9003 (state out) shift by 10 per instance -->
+      <instance>0</instance>
       <rotor id="0">
         <vel_p_gain>0.01</vel_p_gain>
         <vel_i_gain>0</vel_i_gain>

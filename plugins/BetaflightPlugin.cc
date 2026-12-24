@@ -585,8 +585,9 @@ void BetaflightPluginPrivate::OnUpdate(EntityComponentManager &_ecm,
     {
       auto dt = std::chrono::duration<double>(_simTime - this->lastControllerUpdateTime).count();
       this->ApplyMotorForces(dt, _ecm);
-      this->SendState(_ecm);
     }
+    // Send state also while offline: SITL sends motor outputs only in reply to it
+    this->SendState(_ecm);
   }
 
   this->lastControllerUpdateTime = _simTime;
@@ -717,7 +718,7 @@ void BetaflightPluginPrivate::ReceiveMotorCommand()
 void BetaflightPluginPrivate::SendState(EntityComponentManager &_ecm) const
 {
   // send_fdm
-  fdmPacket pkt;
+  fdmPacket pkt{};
 
   // Get current simulation time
   // Note: We're using the last update time since we don't have direct access to UpdateInfo here

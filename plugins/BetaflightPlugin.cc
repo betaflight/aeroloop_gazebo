@@ -69,6 +69,8 @@ typedef SSIZE_T ssize_t;
 
 #define MAX_MOTORS 255
 #define RADSEC2RPM 9.549296585513721
+#define INSTANCE_PORT_STRIDE 10    // per-instance port shift, wider than either SITL block (8 TCP, 4 UDP)
+#define INSTANCE_MAX         99
 
 using namespace gz;
 using namespace sim;
@@ -281,6 +283,9 @@ class gz::sim::systems::BetaflightPluginPrivate
   /// \brief Socket handle
   public: int handle;
 
+  /// \brief INSTANCE_PORT_STRIDE * instance, added to the default ports 9002 (motors) and 9003 (state)
+  public: int portOffset = 0;
+
   /// \brief IMU sensor entity
   public: Entity imuEntity{kNullEntity};
 
@@ -327,18 +332,9 @@ BetaflightPlugin::BetaflightPlugin()
   setsockopt(this->dataPtr->handle, IPPROTO_TCP, TCP_NODELAY,
       reinterpret_cast<const char *>(&one), sizeof(one));
 
-  if (!this->dataPtr->Bind("127.0.0.1", 9002))
-  {
-    gzerr << "failed to bind with 127.0.0.1:9002, aborting plugin.\n";
-    return;
-  }
-
   this->dataPtr->betaflightOnline = false;
 
   this->dataPtr->connectionTimeoutCount = 0;
-
-  setsockopt(this->dataPtr->handle, SOL_SOCKET, SO_REUSEADDR,
-     reinterpret_cast<const char *>(&one), sizeof(one));
 
   #ifdef _WIN32
   u_long on = 1;
@@ -373,6 +369,21 @@ void BetaflightPlugin::Configure(const Entity &_entity,
   {
     gzerr << "BetaflightPlugin should be attached to a model entity. "
           << "Failed to initialize." << std::endl;
+    return;
+  }
+
+  // Motors in on 9002 + portOffset, state out to 9003 + portOffset (match the SITL's --instance)
+  int instance = 0;
+  getSdfParam<int>(_sdf, "instance", instance, 0);
+  if (instance < 0 || instance > INSTANCE_MAX)
+  {
+    gzerr << "instance must be 0 to " << INSTANCE_MAX << ", got " << instance << ", aborting plugin.\n";
+    return;
+  }
+  this->dataPtr->portOffset = INSTANCE_PORT_STRIDE * instance;
+  if (!this->dataPtr->Bind("127.0.0.1", 9002 + this->dataPtr->portOffset))
+  {
+    gzerr << "failed to bind with 127.0.0.1:" << 9002 + this->dataPtr->portOffset << ", aborting plugin.\n";
     return;
   }
 
@@ -530,13 +541,16 @@ void BetaflightPlugin::Configure(const Entity &_entity,
     sensorName = imuName.substr(lastSep + 1);
   }
 
-  // Find IMU by iterating through sensor entities
+  // Find IMU by iterating through sensor entities, keeping only those inside this plugin's model:
+  // with several drones, every model has an IMU with the same name
+  const auto modelEntities = _ecm.Descendants(this->dataPtr->modelEntity);
   _ecm.Each<components::Imu, components::Name>(
     [&](const Entity &_entity,
         const components::Imu *,
         const components::Name *_name) -> bool
     {
-      if (_name->Data().find(sensorName) != std::string::npos)
+      if (_name->Data().find(sensorName) != std::string::npos &&
+          modelEntities.count(_entity))
       {
         this->dataPtr->imuEntity = _entity;
         return false; // Stop iteration
@@ -861,7 +875,7 @@ void BetaflightPluginPrivate::SendState(EntityComponentManager &_ecm) const
   }
 
   struct sockaddr_in sockaddr;
-  this->MakeSockAddr("127.0.0.1", 9003, sockaddr);
+  this->MakeSockAddr("127.0.0.1", 9003 + this->portOffset, sockaddr);
 
   ::sendto(this->handle,
            reinterpret_cast<raw_type *>(&pkt),

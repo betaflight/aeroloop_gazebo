@@ -843,13 +843,8 @@ void BetaflightPluginPrivate::SendState(EntityComponentManager &_ecm) const
     pkt.velocityXYZ[2] = velGazeboWorldFrame.Z();  // Up    (m/s)
   }
 
-  // Emulate ESC Sensor
-  pkt.escTemperature[4] = {};
-  pkt.escVoltage[4] = {};
-  pkt.escCurrent[4]  = {};
-  pkt.escConsumption[4] = {};
-
-  for (size_t i = 0; i < this->rotors.size(); ++i)
+  // Emulate ESC Sensor: only the RPM, the other ESC fields stay 0
+  for (size_t i = 0; i < this->rotors.size() && i < std::size(pkt.escRpm); ++i)
   {
     auto jointVelComp = _ecm.Component<components::JointVelocity>(
         this->rotors[i].jointEntity);
